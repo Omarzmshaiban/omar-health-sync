@@ -88,7 +88,10 @@ class WebhookRepository(
     ): WebhookResult =
         try {
             val url = URL(webhookUrl)
+            require(url.protocol == "https") { "HTTPS required" }
+            require(!authToken.isNullOrBlank()) { "Bearer token required" }
             val connection = url.openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
@@ -141,7 +144,7 @@ class WebhookRepository(
         if (url.isBlank()) return false
         return try {
             val parsed = URL(url)
-            parsed.protocol in listOf("http", "https") &&
+            parsed.protocol == "https" &&
                 parsed.host.isNotBlank()
         } catch (e: Exception) {
             false

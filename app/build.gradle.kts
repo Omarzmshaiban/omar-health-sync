@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.healthconnect.export"
+        applicationId = "com.omar.healthsync"
         minSdk = 28
         targetSdk = 37
         versionCode = 19
