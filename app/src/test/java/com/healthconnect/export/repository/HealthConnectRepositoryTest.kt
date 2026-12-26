@@ -152,4 +152,26 @@ class HealthConnectRepositoryTest {
             assertFalse(repo.needsHistoryReadPermission(today, today))
         }
     }
+
+    @Test
+    fun `pagination stops for blank and repeated tokens`() {
+        val pages = ReadPageAccumulator<String> { "source" to it }
+        assertEquals("a", pages.nextToken("a"))
+        assertEquals("b", pages.nextToken("b"))
+        assertEquals(null, pages.nextToken("a"))
+        assertEquals(null, pages.nextToken(""))
+        assertEquals(null, pages.nextToken(" "))
+        assertEquals(null, pages.nextToken(null))
+    }
+
+    @Test
+    fun `pagination deduplicates records while preserving independent entries`() {
+        val pages = ReadPageAccumulator<String> { it.takeIf { id -> id.isNotBlank() }?.let { id -> "source" to id } }
+        pages.append(listOf("one", "two", ""))
+        assertEquals("next", pages.nextToken("next"))
+        pages.append(listOf("two", "three", ""))
+        assertEquals(null, pages.nextToken("next"))
+        assertEquals(listOf("one", "two", "", "three", ""), pages.records)
+    }
+
 }
