@@ -32,6 +32,30 @@ class DataModelsSerializationTest {
 
     private val metadata = ExportMetadata("1.0.0", "2026-09-22T12:00:00", "UTC")
 
+    @Test
+    fun `aggregated steps preserve provenance without inventing record count`() {
+        val original =
+            StepsData(
+                totalSteps = 4321,
+                aggregationMethod = "health_connect_aggregate",
+                dataOrigins = listOf("example.pedometer"),
+            )
+        val encoded = json.encodeToString(original)
+        val decoded = json.decodeFromString<StepsData>(encoded)
+        assertEquals(original, decoded)
+        assertNull(decoded.recordsCount)
+        assertTrue(encoded.contains("health_connect_aggregate"))
+    }
+
+    @Test
+    fun `legacy steps JSON decodes without new provenance fields`() {
+        val decoded = json.decodeFromString<StepsData>("""{"total_steps":42,"records_count":2}""")
+        assertEquals(42L, decoded.totalSteps)
+        assertEquals(2, decoded.recordsCount)
+        assertNull(decoded.aggregationMethod)
+        assertNull(decoded.dataOrigins)
+    }
+
     // =============================================
     // DailyHealthRecord serialization
     // =============================================
