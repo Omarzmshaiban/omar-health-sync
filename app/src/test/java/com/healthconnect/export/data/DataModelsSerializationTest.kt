@@ -590,6 +590,29 @@ class DataModelsSerializationTest {
         assertTrue(restored.sleepStages.isEmpty())
     }
 
+    @Test
+    fun `sleep sessions preserve overnight timestamps and origin`() {
+        val session =
+            SleepSessionReading(
+                recordId = "test-session",
+                sourcePackage = "example.wearable",
+                startTime = "2026-12-26T23:00:00+03:00",
+                endTime = "2026-12-27T06:00:00+03:00",
+                durationMinutes = 420,
+            )
+        val data = SleepData(420, emptyMap(), 1, listOf(session))
+        val encoded = json.encodeToString(SleepData.serializer(), data)
+        assertEquals(data, json.decodeFromString<SleepData>(encoded))
+        assertTrue(encoded.contains("start_time"))
+        assertTrue(encoded.contains("end_time"))
+    }
+
+    @Test
+    fun `legacy sleep JSON never invents timestamps`() {
+        val legacy = """{"total_duration_minutes":420,"sleep_stages":{},"records_count":1}"""
+        assertTrue(json.decodeFromString<SleepData>(legacy).sessions.isEmpty())
+    }
+
     // =============================================
     // SpeedData serialization
     // =============================================

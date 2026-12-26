@@ -449,6 +449,19 @@ class HealthConnectRepository(
             totalDurationMinutes = totalMinutes,
             sleepStages = stageDurations,
             recordsCount = records.size,
+            sessions =
+                records
+                    .filter { it.endTime.isAfter(it.startTime) && !it.endTime.isAfter(Instant.now()) }
+                    .sortedBy { it.startTime }
+                    .map {
+                        SleepSessionReading(
+                            recordId = it.metadata.id,
+                            sourcePackage = sourceOf(it),
+                            startTime = localIso(it.startTime, it.startZoneOffset),
+                            endTime = localIso(it.endTime, it.endZoneOffset),
+                            durationMinutes = ChronoUnit.MINUTES.between(it.startTime, it.endTime),
+                        )
+                    }.capReadings(),
         )
     }
 

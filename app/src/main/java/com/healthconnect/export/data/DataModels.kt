@@ -150,6 +150,17 @@ data class SleepData(
     @SerialName("total_duration_minutes") val totalDurationMinutes: Long,
     @SerialName("sleep_stages") val sleepStages: Map<String, Long>,
     @SerialName("records_count") val recordsCount: Int,
+    @SerialName("sessions") val sessions: List<SleepSessionReading> = emptyList(),
+)
+
+/** Completed session boundaries, with an offset and origin; not a clinical sleep measurement. */
+@Serializable
+data class SleepSessionReading(
+    @SerialName("record_id") val recordId: String,
+    @SerialName("source_package") val sourcePackage: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String,
+    @SerialName("duration_minutes") val durationMinutes: Long,
 )
 
 @Serializable
