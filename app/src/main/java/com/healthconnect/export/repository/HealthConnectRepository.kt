@@ -12,15 +12,18 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.healthconnect.export.BuildConfig
 import com.healthconnect.export.data.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.Period
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -369,7 +372,12 @@ class HealthConnectRepository(
         if (filtered.isEmpty()) return null
         val total = filtered.sumOf { it.count }
         Log.d(TAG, "extractSteps: records=${records.size}, filtered=${filtered.size}, totalSteps=$total")
-        return StepsData(totalSteps = total, recordsCount = filtered.size)
+        return StepsData(
+            totalSteps = total,
+            recordsCount = filtered.size,
+            aggregationMethod = "raw_fallback",
+            dataOrigins = filtered.map { sourceOf(it) }.distinct().sorted(),
+        )
     }
 
     // ===== Detailed readings =====
@@ -862,6 +870,63 @@ class HealthConnectRepository(
         )
 
     /**
+     * Health Connect's aggregation API handles overlapping step intervals and the
+     * user's source priorities. Local calendar-day buckets avoid assigning an entire
+     * interval spanning midnight to only one day.
+     */
+    private suspend fun aggregateStepDays(
+        daysMap: MutableMap<String, DailyHealthRecord>,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        selectedSourcePackage: String?,
+        onPageProgress: ((typeName: String, pageNumber: Int) -> Unit)?,
+    ): Boolean {
+        val healthClient = client ?: return false
+        val originFilter =
+            selectedSourcePackage
+                ?.takeIf { it.isNotBlank() }
+                ?.let { setOf(DataOrigin(it)) }
+                ?: emptySet()
+        val buckets =
+            try {
+                healthClient.aggregateGroupByPeriod(
+                    AggregateGroupByPeriodRequest(
+                        metrics = setOf(StepsRecord.COUNT_TOTAL),
+                        timeRangeFilter = TimeRangeFilter.between(startDate.atStartOfDay(), endDate.plusDays(1).atStartOfDay()),
+                        timeRangeSlicer = Period.ofDays(1),
+                        dataOriginFilter = originFilter,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                throw e
+            } catch (_: UnsupportedOperationException) {
+                // Older or unsupported providers may still expose raw records. Label
+                // the fallback explicitly so receivers can detect its limitations.
+                Log.w(TAG, "Step aggregation unsupported; using tagged raw fallback")
+                return false
+            }
+
+        for (bucket in buckets) {
+            val date = bucket.startTime.toLocalDate().toString()
+            val total = bucket.result[StepsRecord.COUNT_TOTAL] ?: continue
+            val existing = daysMap[date] ?: continue
+            daysMap[date] =
+                existing.copy(
+                    steps =
+                        StepsData(
+                            totalSteps = total,
+                            aggregationMethod = "health_connect_aggregate",
+                            dataOrigins = bucket.result.dataOrigins.map { it.packageName }.sorted(),
+                        ),
+                )
+        }
+        onPageProgress?.invoke(HealthDataType.STEPS.displayName, 1)
+        return true
+    }
+
+    /**
      * Processes a single health data type: reads all pages, groups by day,
      * extracts aggregated data, and updates the daysMap.
      */
@@ -876,6 +941,7 @@ class HealthConnectRepository(
         onPageProgress: ((typeName: String, pageNumber: Int) -> Unit)?,
     ) {
         val typeName = type.displayName
+        if (type == HealthDataType.STEPS && aggregateStepDays(daysMap, startDate, endDate, selectedSourcePackage, onPageProgress)) return
         // When a specific source is selected, push the filter down to the API so we don't
         // read (and then discard) records from every other source. In auto mode we still
         // read all sources and let filterByPreferredOrigin pick the best one.

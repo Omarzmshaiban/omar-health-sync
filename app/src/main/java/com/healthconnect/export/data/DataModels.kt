@@ -131,7 +131,9 @@ data class DailyHealthRecord(
 @Serializable
 data class StepsData(
     @SerialName("total_steps") val totalSteps: Long,
-    @SerialName("records_count") val recordsCount: Int,
+    @SerialName("records_count") val recordsCount: Int? = null,
+    @SerialName("aggregation_method") val aggregationMethod: String? = null,
+    @SerialName("data_origins") val dataOrigins: List<String>? = null,
 )
 
 @Serializable
