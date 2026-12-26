@@ -16,8 +16,8 @@ android {
         applicationId = "com.omar.healthsync"
         minSdk = 28
         targetSdk = 37
-        versionCode = 20
-        versionName = "1.15.1"
+        versionCode = 21
+        versionName = "1.15.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -324,3 +324,4 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
