@@ -19,9 +19,12 @@ data class WebhookPayload(
     val messages: List<DailyHealthRecord>,
 )
 
-class WebhookRepository(
+class WebhookRepository internal constructor(
     private val context: Context,
+    private val openConnection: (URL) -> HttpURLConnection,
 ) {
+    constructor(context: Context) : this(context, { it.openConnection() as HttpURLConnection })
+
     companion object {
         private const val TAG = "WebhookRepo"
 
@@ -90,7 +93,7 @@ class WebhookRepository(
             val url = URL(webhookUrl)
             require(url.protocol == "https") { "HTTPS required" }
             require(!authToken.isNullOrBlank()) { "Bearer token required" }
-            val connection = url.openConnection() as HttpURLConnection
+            val connection = openConnection(url)
             connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
