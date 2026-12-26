@@ -449,6 +449,19 @@ class HealthConnectRepository(
             totalDurationMinutes = totalMinutes,
             sleepStages = stageDurations,
             recordsCount = records.size,
+            sessions =
+                records
+                    .filter { it.endTime.isAfter(it.startTime) && !it.endTime.isAfter(Instant.now()) }
+                    .sortedBy { it.startTime }
+                    .map {
+                        SleepSessionReading(
+                            recordId = it.metadata.id,
+                            sourcePackage = sourceOf(it),
+                            startTime = localIso(it.startTime, it.startZoneOffset),
+                            endTime = localIso(it.endTime, it.endZoneOffset),
+                            durationMinutes = ChronoUnit.MINUTES.between(it.startTime, it.endTime),
+                        )
+                    }.capReadings(),
         )
     }
 
@@ -1130,3 +1143,4 @@ internal fun <T> List<T>.capReadings(max: Int = HealthConnectRepository.MAX_READ
     val step = (size - 1).toDouble() / (max - 1)
     return List(max) { index -> this[(index * step).toInt().coerceAtMost(size - 1)] }
 }
+
