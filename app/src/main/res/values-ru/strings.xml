@@ -3,6 +3,10 @@
     <string name="app_name">Omar Health Sync</string>
     <string name="app_title">HealthConnect Export</string>
 
+    <!-- Health Connect privacy rationale -->
+    <string name="health_privacy_title">Данные о здоровье и конфиденциальность</string>
+    <string name="health_privacy_message">Omar Health Sync читает только те данные о здоровье, к которым вы разрешили доступ в Health Connect. Выбранные записи экспортируются в файлы на устройстве. Если вы включите webhook или синхронизацию с Google Drive, файлы отправляются в выбранное вами место. Фоновый доступ и доступ к истории позволяют автоматически экспортировать данные и читать старые записи. Вы можете отозвать отдельные разрешения или весь доступ в Health Connect в любое время.</string>
+
     <!-- Theme toggle -->
     <string name="theme_follow_system">Как в системе</string>
     <string name="theme_switch_light">Светлая тема</string>
