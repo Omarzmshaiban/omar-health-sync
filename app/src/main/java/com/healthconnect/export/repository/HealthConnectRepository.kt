@@ -26,6 +26,24 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import kotlin.reflect.KClass
 
+/** Collect unique records and stop when Health Connect repeats a continuation token. */
+internal class ReadPageAccumulator<T>(
+    private val identity: (T) -> Pair<String, String>?,
+) {
+    private val seenIds = mutableSetOf<Pair<String, String>>()
+    private val seenTokens = mutableSetOf<String>()
+    val records = mutableListOf<T>()
+
+    fun append(page: List<T>) {
+        for (record in page) {
+            val key = identity(record)
+            if (key == null || seenIds.add(key)) records.add(record)
+        }
+    }
+
+    fun nextToken(token: String?): String? = token?.takeIf { it.isNotBlank() && seenTokens.add(it) }
+}
+
 class HealthConnectRepository(
     private val context: Context,
 ) {
@@ -297,7 +315,9 @@ class HealthConnectRepository(
         onPageProgress: ((typeName: String, pageNumber: Int) -> Unit)? = null,
     ): List<T> {
         val c = client ?: return emptyList()
-        val allRecords = mutableListOf<T>()
+        val pages = ReadPageAccumulator<T> { record ->
+            record.metadata.id.takeIf { it.isNotBlank() }?.let { record.metadata.dataOrigin.packageName to it }
+        }
         var pageToken: String? = null
         var pageCount = 0
         val maxPages = 100 // Safety limit to prevent infinite loops
@@ -325,14 +345,17 @@ class HealthConnectRepository(
                 Log.w(TAG, "readAllPages: empty page with non-null pageToken, stopping")
                 break
             }
-            allRecords.addAll(response.records)
-            pageToken = response.pageToken
+            pages.append(response.records)
+            pageToken = pages.nextToken(response.pageToken)
+            if (pageToken == null && !response.pageToken.isNullOrBlank()) {
+                Log.w(TAG, "readAllPages: repeated page token, stopping")
+            }
             Log.d(
                 TAG,
-                "readAllPages(${request.recordType.simpleName}): page=$pageCount, got=$recordsOnPage, total=${allRecords.size}, nextToken=$pageToken",
+                "readAllPages(${request.recordType.simpleName}): page=$pageCount, got=$recordsOnPage, total=${pages.records.size}, hasNext=${pageToken != null}",
             )
         } while (pageToken != null)
-        return allRecords
+        return pages.records
     }
 
     // ===== Extraction functions (pure aggregation logic, no API calls) =====
