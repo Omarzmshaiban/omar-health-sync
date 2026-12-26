@@ -12,13 +12,25 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WebhookRepositoryTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val repo = WebhookRepository(context)
+    private val testToken = "test-only-bearer-token"
+    private var connectionAttempts = 0
+    private val repo =
+        WebhookRepository(context) { url ->
+            // Only the test fixture uses a local HTTP socket. Production must still reject
+            // HTTP URLs and missing tokens before invoking this connection factory.
+            connectionAttempts++
+            require(url.protocol == "https" && url.host == "127.0.0.1")
+            URL("http", url.host, url.port, url.file).openConnection() as HttpURLConnection
+        }
 
     // =============================================
     // Helper: create test records
@@ -55,10 +67,10 @@ class WebhookRepositoryTest {
         responseBody: String = "{}",
         testBlock: (url: String) -> Unit,
     ) {
-        val server = ServerSocket(0)
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         server.soTimeout = 5_000
         val port = server.localPort
-        val url = "http://127.0.0.1:$port/hook"
+        val url = "https://127.0.0.1:$port/hook"
 
         val serverThread =
             Thread {
@@ -88,7 +100,12 @@ class WebhookRepositoryTest {
                                     ?.toIntOrNull() ?: 0
                             if (contentLength > 0) {
                                 val body = CharArray(contentLength)
-                                reader.read(body, 0, contentLength)
+                                var offset = 0
+                                while (offset < contentLength) {
+                                    val read = reader.read(body, offset, contentLength - offset)
+                                    if (read == -1) break
+                                    offset += read
+                                }
                                 requestLines.add(String(body))
                             }
 
@@ -122,10 +139,10 @@ class WebhookRepositoryTest {
         responseBody: String = "{}",
         block: (url: String) -> Unit,
     ): String {
-        val server = ServerSocket(0)
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         server.soTimeout = 5_000
         val port = server.localPort
-        val url = "http://127.0.0.1:$port/hook"
+        val url = "https://127.0.0.1:$port/hook"
 
         var capturedRequest: String? = null
 
@@ -158,7 +175,12 @@ class WebhookRepositoryTest {
                             var bodyString = ""
                             if (contentLength > 0) {
                                 val body = CharArray(contentLength)
-                                reader.read(body, 0, contentLength)
+                                var offset = 0
+                                while (offset < contentLength) {
+                                    val read = reader.read(body, offset, contentLength - offset)
+                                    if (read == -1) break
+                                    offset += read
+                                }
                                 bodyString = String(body)
                             }
 
@@ -196,7 +218,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 200, responseBody = body) { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Success)
@@ -210,7 +232,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 201, responseBody = "Created") { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Success)
@@ -223,7 +245,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 204, responseBody = "") { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Success)
@@ -242,7 +264,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 400, responseBody = errorBody) { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Error)
@@ -259,7 +281,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 500, responseBody = errorBody) { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Error)
@@ -274,7 +296,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 403, responseBody = "Forbidden") { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Error)
@@ -291,7 +313,7 @@ class WebhookRepositoryTest {
         // Connect to a closed port — triggers connection refused
         val result =
             runBlocking {
-                repo.sendRecords("http://127.0.0.1:1/hook", singleRecord, null)
+                repo.sendRecords("https://127.0.0.1:1/hook", singleRecord, testToken)
             }
 
         assertTrue(result is WebhookResult.Error)
@@ -305,7 +327,7 @@ class WebhookRepositoryTest {
     fun `sendRecords returns Error on invalid URL`() {
         val result =
             runBlocking {
-                repo.sendRecords("http://nonexistent-domain-xyz-12345.com/hook", singleRecord, null)
+                repo.sendRecords("not-a-url", singleRecord, testToken)
             }
 
         assertTrue(result is WebhookResult.Error)
@@ -329,33 +351,27 @@ class WebhookRepositoryTest {
     }
 
     @Test
-    fun `sendRecords does not set Authorization when authToken is null`() {
-        val request =
-            withServerAndCapture { url ->
-                runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
-                }
-            }
+    fun `sendRecords rejects null token before opening connection`() {
+        val result = runBlocking { repo.sendRecords("https://127.0.0.1:1/hook", singleRecord, null) }
 
-        assertFalse(
-            "Authorization header should not be present for null token",
-            request.contains("Authorization:", ignoreCase = true),
-        )
+        assertTrue(result is WebhookResult.Error)
+        assertEquals(0, connectionAttempts)
     }
 
     @Test
-    fun `sendRecords does not set Authorization when authToken is blank`() {
-        val request =
-            withServerAndCapture { url ->
-                runBlocking {
-                    repo.sendRecords(url, singleRecord, "")
-                }
-            }
+    fun `sendRecords rejects blank token before opening connection`() {
+        val result = runBlocking { repo.sendRecords("https://127.0.0.1:1/hook", singleRecord, "   ") }
 
-        assertFalse(
-            "Authorization header should not be present for blank token",
-            request.contains("Authorization:", ignoreCase = true),
-        )
+        assertTrue(result is WebhookResult.Error)
+        assertEquals(0, connectionAttempts)
+    }
+
+    @Test
+    fun `sendRecords rejects HTTP before opening connection`() {
+        val result = runBlocking { repo.sendRecords("http://127.0.0.1:1/hook", singleRecord, testToken) }
+
+        assertTrue(result is WebhookResult.Error)
+        assertEquals(0, connectionAttempts)
     }
 
     // =============================================
@@ -367,7 +383,7 @@ class WebhookRepositoryTest {
         val request =
             withServerAndCapture { url ->
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
             }
 
@@ -380,7 +396,7 @@ class WebhookRepositoryTest {
         val request =
             withServerAndCapture { url ->
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
             }
 
@@ -399,7 +415,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 200, responseBody = "ok") { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, multipleRecords, null)
+                    repo.sendRecords(url, multipleRecords, testToken)
                 }
 
             assertTrue(result is WebhookResult.Success)
@@ -433,7 +449,7 @@ class WebhookRepositoryTest {
         val request =
             withServerAndCapture { url ->
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
             }
 
@@ -467,8 +483,8 @@ class WebhookRepositoryTest {
     }
 
     @Test
-    fun `valid http url returns true`() {
-        assertTrue(repo.isValidWebhookUrl("http://example.com"))
+    fun `http url is rejected`() {
+        assertFalse(repo.isValidWebhookUrl("http://example.com"))
     }
 
     @Test
@@ -514,8 +530,8 @@ class WebhookRepositoryTest {
     }
 
     @Test
-    fun `localhost http url is valid`() {
-        assertTrue(repo.isValidWebhookUrl("http://localhost:3000/webhook"))
+    fun `localhost http url is rejected`() {
+        assertFalse(repo.isValidWebhookUrl("http://localhost:3000/webhook"))
     }
 
     @Test
@@ -570,7 +586,7 @@ class WebhookRepositoryTest {
         withServer(responseCode = 500, responseBody = "") { url ->
             val result =
                 runBlocking {
-                    repo.sendRecords(url, singleRecord, null)
+                    repo.sendRecords(url, singleRecord, testToken)
                 }
 
             assertTrue(result is WebhookResult.Error)
@@ -597,7 +613,7 @@ class WebhookRepositoryTest {
     @Test
     fun `an error body with a permanent status is not retried`() {
         withServer(responseCode = 404, responseBody = "not found") { url ->
-            val result = runBlocking { repo.sendRecords(url, singleRecord, null) }
+            val result = runBlocking { repo.sendRecords(url, singleRecord, testToken) }
 
             assertTrue(result is WebhookResult.Error)
             assertFalse((result as WebhookResult.Error).isRetryable)
