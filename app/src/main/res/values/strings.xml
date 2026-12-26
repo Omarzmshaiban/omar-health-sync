@@ -3,6 +3,10 @@
     <string name="app_name">Omar Health Sync</string>
     <string name="app_title">HealthConnect Export</string>
 
+    <!-- Health Connect privacy rationale -->
+    <string name="health_privacy_title">Health data and privacy</string>
+    <string name="health_privacy_message">Omar Health Sync reads only the health data types you permit in Health Connect. It exports the selected records to files on your device. If you enable a webhook or Google Drive sync, exports are sent to your configured destination. Background and history permissions enable automatic exports and access to older records. You can revoke individual permissions or all access in Health Connect at any time.</string>
+
     <!-- Theme toggle -->
     <string name="theme_follow_system">Follow system</string>
     <string name="theme_switch_light">Switch to light</string>

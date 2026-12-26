@@ -1,6 +1,7 @@
 package com.healthconnect.export.repository
 
 import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +85,20 @@ class HealthConnectRepositoryTest {
 
         assertEquals(start, repo.clampToWindow(instant(start, 0), start, end))
         assertEquals(end, repo.clampToWindow(instant(end, 23, 59), start, end))
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun `permission requests target Health Connect rather than this app on Android 13`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = HealthConnectRepository(context)
+        val intent =
+            repository.createPermissionRequestContract().createIntent(
+                context,
+                setOf("android.permission.health.READ_STEPS"),
+            )
+
+        assertEquals("com.google.android.apps.healthdata", intent.`package`)
     }
 
     @Test
