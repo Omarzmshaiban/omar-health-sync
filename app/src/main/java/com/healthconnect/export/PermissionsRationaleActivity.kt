@@ -8,11 +8,11 @@ import android.os.Bundle
 class PermissionsRationaleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.health_privacy_title)
-            .setMessage(R.string.health_privacy_message)
-            .setPositiveButton(android.R.string.ok) { _, _ -> finish() }
-            .setOnCancelListener { finish() }
-            .show()
+        val builder = AlertDialog.Builder(this)
+        builder.setTitle(R.string.health_privacy_title)
+        builder.setMessage(R.string.health_privacy_message)
+        builder.setPositiveButton(android.R.string.ok) { _, _ -> finish() }
+        builder.setOnCancelListener { finish() }
+        builder.show()
     }
 }
