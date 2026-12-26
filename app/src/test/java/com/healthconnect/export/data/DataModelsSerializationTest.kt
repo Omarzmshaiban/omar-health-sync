@@ -827,4 +827,3 @@ class DataModelsSerializationTest {
         assertTrue(restored.readings.isEmpty())
     }
 }
-
