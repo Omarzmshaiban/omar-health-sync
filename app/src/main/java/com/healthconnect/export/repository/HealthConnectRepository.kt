@@ -1143,4 +1143,3 @@ internal fun <T> List<T>.capReadings(max: Int = HealthConnectRepository.MAX_READ
     val step = (size - 1).toDouble() / (max - 1)
     return List(max) { index -> this[(index * step).toInt().coerceAtMost(size - 1)] }
 }
-
